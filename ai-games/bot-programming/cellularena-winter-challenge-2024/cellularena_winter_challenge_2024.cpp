@@ -274,13 +274,25 @@ std::string findAffordableOrgan(const Player::Proteins& proteins)
    return "UNKNOWN";
 }
 
+void updateProteins(Player::Proteins& proteins, const std::string& grow_type)
+{
+   auto find = std::find_if(ORGAN_COSTS.begin(), ORGAN_COSTS.end(), [grow_type](const auto& cost)
+      {
+         return cost.first == grow_type;
+      });
+   proteins.a -= find->second[0];
+   proteins.b -= find->second[1];
+   proteins.c -= find->second[2];
+   proteins.d -= find->second[3];
+}
+
 int main()
 {
    int width; // columns in the game grid
    int height; // rows in the game grid
    std::cin >> width >> height; std::cin.ignore();
    bool harvester_grown = false;
-   
+   int a_pos_x = 0;
    int sporers = 0;
    // game loop
    while (1)
@@ -315,6 +327,10 @@ int main()
             {
                opponent.organisms.at(entity.organ_root_id).push_back(entity);
             }
+         }
+         else if (entity.type == "A")
+         {
+            a_pos_x = entity.position.x;
          }
 
          grid[entity.position.y][entity.position.x] = entityTypeFromString(entity.type);
@@ -351,11 +367,8 @@ int main()
             {
                if (canAfford("ROOT", player.proteins))
                {
-                  action << "SPORE " << organ.organ_id << " " << Vector2<int>(organ.position.x + 15, organ.position.y);
-                  player.proteins.a--;
-                  player.proteins.b--;
-                  player.proteins.c--;
-                  player.proteins.d--;
+                  grow_type = "ROOT";
+                  action << "SPORE " << organ.organ_id << " " << Vector2<int>(a_pos_x, organ.position.y);
                   sporers++;
                }
                action_chosen = true;
@@ -379,7 +392,15 @@ int main()
                }
             }         
          }
-         std::cout << action.str() << std::endl;
+         if (grow_type == "UNKNOWN")
+         {
+            std::cout << "WAIT" << std::endl;
+         }
+         else
+         {
+            std::cout << action.str() << std::endl;
+            updateProteins(player.proteins, grow_type);
+         }
       }
    }
 }
