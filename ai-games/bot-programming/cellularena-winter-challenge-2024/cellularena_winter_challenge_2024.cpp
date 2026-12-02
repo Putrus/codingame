@@ -3,6 +3,9 @@
 #include <vector>
 #include <cmath>
 #include <queue>
+#include <unordered_map>
+#include <map>
+#include <sstream>
 
 template <class T>
 class Vector2
@@ -213,24 +216,79 @@ EntityType entityTypeFromString(const std::string& type_str)
    }
 }
 
-int main()
+struct Player
 {
-   const std::vector<Vector2<int>> dirs = {
+   std::unordered_map<int, std::vector<Entity>> organisms;
+   struct Proteins
+   {
+      int a;
+      int b;
+      int c;
+      int d;
+   } proteins;
+};
+
+std::istream& operator>>(std::istream& is, Player::Proteins& proteins)
+{
+   is >> proteins.a >> proteins.b >> proteins.c >> proteins.d;
+   return is;
+}
+
+   const std::vector<Vector2<int>> DIRECTIONS = {
       {0, -1},
       {0,  1},
       {-1, 0},
       {1,  0}
    };
+
+   const std::vector<std::pair<std::string, std::vector<int>>> ORGAN_COSTS = {
+      { "BASIC",     { 1, 0, 0, 0 } },
+      { "HARVESTER", { 0, 0, 1, 1 } },
+      { "TENTACLE",  { 0, 1, 1, 0 } },
+      { "SPORER",    { 0, 1, 0, 1 } },
+      { "ROOT",      { 1, 1, 1, 1 } }
+   };
+
+bool canAfford(const std::string& organ, const Player::Proteins& proteins)
+{
+   auto find = std::find_if(ORGAN_COSTS.begin(), ORGAN_COSTS.end(), [organ, proteins](const auto& cost)
+      {
+         return cost.first == organ && cost.second[0] <= proteins.a &&
+            cost.second[1] <= proteins.b && cost.second[2] <= proteins.c &&
+            cost.second[3] <= proteins.d;
+      });
+   return find != ORGAN_COSTS.end();
+}
+
+std::string findAffordableOrgan(const Player::Proteins& proteins)
+{
+   for (const auto& cost : ORGAN_COSTS)
+   {
+      if (cost.second[0] <= proteins.a &&
+         cost.second[1] <= proteins.b && cost.second[2] <= proteins.c &&
+         cost.second[3] <= proteins.d)
+      {
+         return cost.first; 
+      }
+   }
+   return "UNKNOWN";
+}
+
+int main()
+{
    int width; // columns in the game grid
    int height; // rows in the game grid
    std::cin >> width >> height; std::cin.ignore();
    bool harvester_grown = false;
+   
+   int sporers = 0;
    // game loop
    while (1)
    {
       int entity_count;
       std::cin >> entity_count; std::cin.ignore();
-      std::vector<Entity> my_organs;
+      Player player;
+      Player opponent;
       std::vector<std::vector<EntityType>> grid(height, std::vector<EntityType>(width));
       for (int i = 0; i < entity_count; i++)
       {
@@ -238,90 +296,90 @@ int main()
          std::cin >> entity; std::cin.ignore();
          if (entity.owner == 1)
          {
-            my_organs.push_back(entity);
+            if (player.organisms.find(entity.organ_root_id) == player.organisms.end())
+            {
+               player.organisms.insert({ entity.organ_root_id, { entity }});
+            }
+            else
+            {
+               player.organisms.at(entity.organ_root_id).push_back(entity);
+            }
+         }
+         else if (entity.owner == 0)
+         {
+            if (opponent.organisms.find(entity.organ_root_id) == opponent.organisms.end())
+            {
+               opponent.organisms.insert({ entity.organ_root_id, { entity }});
+            }
+            else
+            {
+               opponent.organisms.at(entity.organ_root_id).push_back(entity);
+            }
          }
 
          grid[entity.position.y][entity.position.x] = entityTypeFromString(entity.type);
       }
-      
-      int my_a;
-      int my_b;
-      int my_c;
-      int my_d; // your protein stock
-      std::cin >> my_a >> my_b >> my_c >> my_d; std::cin.ignore();
-      int opp_a;
-      int opp_b;
-      int opp_c;
-      int opp_d; // opponent's protein stock
-      std::cin >> opp_a >> opp_b >> opp_c >> opp_d; std::cin.ignore();
+
+      std::cin >> player.proteins; std::cin.ignore();
+      std::cin >> opponent.proteins; std::cin.ignore();
       int required_actions_count; // your number of organisms, output an action for each one in any order
       std::cin >> required_actions_count; std::cin.ignore();
 
-      Entity chosen_organ = my_organs[0];
-      Vector2<int> target_position = {0, 0};
-      std::string grow_type = "BASIC";
-      Vector2<int> harvester_dir = {0, 0};
-      bool found = false;
-      for (Entity& my_organ : my_organs)
+      if (required_actions_count != player.organisms.size())
       {
-         for (auto& d : dirs)
+         std::cerr << "Required actions count isn't equal to player organisms size!" << std::endl;
+      }
+
+      for (const auto& organism : player.organisms)
+      {
+         bool action_chosen = false;
+         std::stringstream action;
+         Vector2<int> best_target_position = { 0, 0 };
+         std::string grow_type = findAffordableOrgan(player.proteins);
+         if (sporers == 0 && canAfford("SPORER", player.proteins))
          {
-            int nx = my_organ.position.x + d.x;
-            int ny = my_organ.position.y + d.y;
-
-            if (nx < 0 || nx >= width || ny < 0 || ny >= height)
-               continue;
-
-            if (grid[ny][nx] == EntityType::Empty)
+            grow_type = "SPORER";
+         }
+         for (const auto& organ : organism.second)
+         {
+            if (action_chosen)
             {
-               bool near_A = false;
-               
-               for (auto& dd : dirs)
+               break;
+            } 
+            EntityType type = entityTypeFromString(organ.type);
+            if (type == EntityType::Sporer && player.organisms.size() < 2)
+            {
+               if (canAfford("ROOT", player.proteins))
                {
-                  int ax = nx + dd.x;
-                  int ay = ny + dd.y;
-
-                  if (ax < 0 || ax >= width || ay < 0 || ay >= height)
-                     continue;
-
-                  if (grid[ay][ax] == EntityType::A)
+                  action << "SPORE " << organ.organ_id << " " << Vector2<int>(organ.position.x + 15, organ.position.y);
+                  player.proteins.a--;
+                  player.proteins.b--;
+                  player.proteins.c--;
+                  player.proteins.d--;
+                  sporers++;
+               }
+               action_chosen = true;
+            }
+            else
+            {
+               for (const auto& direction : DIRECTIONS)
+               {
+                  Vector2<int> target_position = organ.position;
+                  target_position += direction;
+                  EntityType target_type = grid[target_position.y][target_position.x];
+                  EntityType best_target_type = grid[best_target_position.y][best_target_position.x];
+                  if (target_type == EntityType::A || target_type == EntityType::B ||
+                     target_type == EntityType::C || target_type == EntityType::D ||
+                     (target_type == EntityType::Empty && best_target_type == EntityType::Wall))
                   {
-                     near_A = true;
-                     harvester_dir = dd;
-                     break;
+                     best_target_position = target_position;
+                     action.str("");
+                     action << "GROW " << organ.organ_id << " " << best_target_position << " " << grow_type << " E";
                   }
                }
-
-               if (near_A && !harvester_grown)
-               {
-                  chosen_organ = my_organ;
-                  target_position = {nx, ny};
-                  grow_type = "HARVESTER";
-                  found = true;
-                  break;
-               }
-
-               if (!found)
-               {
-                  chosen_organ = my_organ;
-                  target_position = {nx, ny};
-                  grow_type = "BASIC";
-               }
-            }
-            if (found) break;
+            }         
          }
-      }
-      for (int i = 0; i < required_actions_count; i++)
-      {
-         std::string direction = "N";
-         if (harvester_dir.x == 1) direction = "E";
-         else if (harvester_dir.x == -1) direction = "W";
-         else if (harvester_dir.y == 1) direction = "S";
-         std::cout << "GROW " << chosen_organ.organ_id << " " << target_position << " " << grow_type << " " << direction << std::endl;
-         if (grow_type == "HARVESTER")
-         {
-            harvester_grown = true;
-         }
+         std::cout << action.str() << std::endl;
       }
    }
 }
