@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <map>
 #include <sstream>
+#include <set>
 
 template <class T>
 class Vector2
@@ -22,6 +23,7 @@ public:
    Vector2& operator+=(Vector2 const& rhs);
    Vector2& operator-=(Vector2 const& rhs);
    Vector2& operator*=(T num);
+   bool operator<(Vector2 const& other) const;
    T distance(const Vector2& other);
    Vector2 closest(const Vector2& first, const Vector2& second);
 
@@ -87,6 +89,15 @@ Vector2<T>& Vector2<T>::operator*=(T num)
    this->y *= num;
 
    return *this;
+}
+
+template <class T>
+bool Vector2<T>::operator<(const Vector2<T>& other) const
+{
+   if (x != other.x)
+      return x < other.x;
+
+   return y < other.y;
 }
 
 template <class T>
@@ -286,6 +297,26 @@ void updateProteins(Player::Proteins& proteins, const std::string& grow_type)
    proteins.d -= find->second[3];
 }
 
+int getSporeRange(const Vector2<int>& position,
+   const std::vector<std::vector<EntityType>>& grid)
+{
+   int range = 0;
+
+   for (int x = position.x + 1; x < grid[0].size(); ++x)
+   {
+      if (grid[position.y][x] != EntityType::Empty &&
+         grid[position.y][x] != EntityType::A &&
+         grid[position.y][x] != EntityType::B &&
+         grid[position.y][x] != EntityType::C &&
+         grid[position.y][x] != EntityType::D)
+         break;
+
+      range++;
+   }
+
+   return range;
+}
+
 int main()
 {
    int width; // columns in the game grid
@@ -293,7 +324,7 @@ int main()
    std::cin >> width >> height; std::cin.ignore();
    bool harvester_grown = false;
    int a_pos_x = 0;
-   int sporers = 0;
+   std::set<Vector2<int>> controlled_resources;
    // game loop
    while (1)
    {
@@ -352,10 +383,6 @@ int main()
          std::stringstream action;
          Vector2<int> best_target_position = { 0, 0 };
          std::string grow_type = findAffordableOrgan(player.proteins);
-         if (sporers == 0 && canAfford("SPORER", player.proteins))
-         {
-            grow_type = "SPORER";
-         }
          for (const auto& organ : organism.second)
          {
             if (action_chosen)
@@ -365,11 +392,14 @@ int main()
             EntityType type = entityTypeFromString(organ.type);
             if (type == EntityType::Sporer && player.organisms.size() < 2)
             {
+               if (getSporeRange(organ.position, grid) == 0)
+               {
+                  continue;
+               }
                if (canAfford("ROOT", player.proteins))
                {
                   grow_type = "ROOT";
                   action << "SPORE " << organ.organ_id << " " << Vector2<int>(a_pos_x - 1, organ.position.y);
-                  sporers++;
                }
                action_chosen = true;
             }
@@ -382,13 +412,18 @@ int main()
 
                   // Sprawdzenie granic planszy
                   if (target_position.x < 0 || target_position.x >= width ||
-                     target_position.y < 0 || target_position.y >= height)
+                     target_position.y < 0 || target_position.y >= height ||
+                     controlled_resources.find(target_position) != controlled_resources.end())
                      continue;
 
                   EntityType target_type = grid[target_position.y][target_position.x];
 
                   // only empty type
-                  if (target_type != EntityType::Empty)
+                  if (!(target_type == EntityType::Empty ||
+                     target_type == EntityType::A ||
+                     target_type == EntityType::B ||
+                     target_type == EntityType::C ||
+                     target_type == EntityType::D))
                      continue;
 
                   // checking potential resource position
@@ -396,6 +431,9 @@ int main()
                   {
                      Vector2<int> resource_position = target_position;
                      resource_position += resource_direction;
+
+                     if (controlled_resources.find(resource_position) != controlled_resources.end())
+                        continue;
 
                      if (resource_position.x < 0 || resource_position.x >= width ||
                         resource_position.y < 0 || resource_position.y >= height)
@@ -424,11 +462,16 @@ int main()
                            action << "GROW " << organ.organ_id << " " <<
                               target_position << " HARVESTER " << dir;
 
+                           controlled_resources.insert(resource_position);
+
                            action_chosen = true;
                            break;
                         }
                      }
                   }
+
+                  if (action_chosen)
+                     break;
 
                   // basic type
                   if (best_target_position == Vector2<int>(0, 0))
@@ -442,7 +485,7 @@ int main()
                }
             }         
          }
-         if (grow_type == "UNKNOWN")
+         if (grow_type == "UNKNOWN" || action.str().empty())
          {
             std::cout << "WAIT" << std::endl;
          }
