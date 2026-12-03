@@ -368,7 +368,7 @@ int main()
                if (canAfford("ROOT", player.proteins))
                {
                   grow_type = "ROOT";
-                  action << "SPORE " << organ.organ_id << " " << Vector2<int>(a_pos_x, organ.position.y);
+                  action << "SPORE " << organ.organ_id << " " << Vector2<int>(a_pos_x - 1, organ.position.y);
                   sporers++;
                }
                action_chosen = true;
@@ -379,15 +379,65 @@ int main()
                {
                   Vector2<int> target_position = organ.position;
                   target_position += direction;
+
+                  // Sprawdzenie granic planszy
+                  if (target_position.x < 0 || target_position.x >= width ||
+                     target_position.y < 0 || target_position.y >= height)
+                     continue;
+
                   EntityType target_type = grid[target_position.y][target_position.x];
-                  EntityType best_target_type = grid[best_target_position.y][best_target_position.x];
-                  if (target_type == EntityType::A || target_type == EntityType::B ||
-                     target_type == EntityType::C || target_type == EntityType::D ||
-                     (target_type == EntityType::Empty && best_target_type == EntityType::Wall))
+
+                  // only empty type
+                  if (target_type != EntityType::Empty)
+                     continue;
+
+                  // checking potential resource position
+                  for (const auto& resource_direction : DIRECTIONS)
+                  {
+                     Vector2<int> resource_position = target_position;
+                     resource_position += resource_direction;
+
+                     if (resource_position.x < 0 || resource_position.x >= width ||
+                        resource_position.y < 0 || resource_position.y >= height)
+                        continue;
+
+                     EntityType resource_type =
+                        grid[resource_position.y][resource_position.x];
+
+                     if (resource_type == EntityType::A ||
+                        resource_type == EntityType::B ||
+                        resource_type == EntityType::C ||
+                        resource_type == EntityType::D)
+                     {
+                        if (canAfford("HARVESTER", player.proteins))
+                        {
+                           std::string dir = "X";
+
+                           if (resource_direction.x == 0 && resource_direction.y == -1) dir = "N";
+                           else if (resource_direction.x == 0 && resource_direction.y == 1) dir = "S";
+                           else if (resource_direction.x == -1 && resource_direction.y == 0) dir = "W";
+                           else if (resource_direction.x == 1 && resource_direction.y == 0) dir = "E";
+
+                           grow_type = "HARVESTER";
+
+                           action.str("");
+                           action << "GROW " << organ.organ_id << " " <<
+                              target_position << " HARVESTER " << dir;
+
+                           action_chosen = true;
+                           break;
+                        }
+                     }
+                  }
+
+                  // basic type
+                  if (best_target_position == Vector2<int>(0, 0))
                   {
                      best_target_position = target_position;
+
                      action.str("");
-                     action << "GROW " << organ.organ_id << " " << best_target_position << " " << grow_type << " E";
+                     action << "GROW " << organ.organ_id << " " <<
+                        target_position << " " << grow_type << " E";
                   }
                }
             }         
